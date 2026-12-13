@@ -283,7 +283,6 @@ function hideRocketAtCurrentPosition() {
 const customShapesConfig = {
     1: { path: '3DCenter/proj1.glb', scale: 65 }, // Digital Forest
     2: { path: '3DCenter/proj2.glb', scale: 50 }, // Falken's Room
-    3: { path: '3DCenter/proj3.glb', scale: 50 }, // VOTE
     4: { path: '3DCenter/proj4.glb', scale: 50 }, // Chronicles of Ink
     5: { path: '3DCenter/proj5.glb', scale: 40 }, // Beyondwaste
     6: { path: '3DCenter/proj6.glb', scale: 90 } // Salotto di Milano
@@ -368,7 +367,7 @@ function init() {
     animate();
 
     window.addEventListener('resize', onWindowResize, false);
-    document.addEventListener('wheel', onMouseWheel, false);
+    document.addEventListener('wheel', onMouseWheel, { passive: false });
     document.addEventListener('click', onClick, false);
     document.addEventListener('mousemove', onMouseMove, false);
     document.addEventListener('touchstart', onTouchStart, false);
@@ -552,10 +551,10 @@ function createParticles() {
     geometry.setAttribute('color', new THREE.BufferAttribute(particleColors, 3));
 
     const material = new THREE.PointsMaterial({
-        size: 0.09,
+        size: 0.098,
         vertexColors: true,
         transparent: true,
-        opacity: 0.45
+        opacity: 0.54
     });
     
     // Store original values
@@ -1053,7 +1052,8 @@ function updateParticles() {
     const mouseRepelRadius = 20;
     const mouseRepelForce = 5;
     // const projectHaloRadius = 6; // Rimosso per la nuova logica
-    const returnSpeed = 0.05; // Velocità di ritorno alla posizione originale
+    // I cerchi di VOTE devono chiudersi già durante un hover breve.
+    const returnSpeed = shapeBase && isVoteFlower ? 0.095 : 0.05;
 
     // Calcolo posizione razzo (fuori dal loop per performance)
     let rocketLocalPos = null;
@@ -1128,6 +1128,45 @@ function updateParticles() {
     }
 
     particlesMesh.geometry.attributes.position.needsUpdate = true;
+}
+
+// VOTE: il fiore dei cinque giorni, nelle proporzioni di images/VOTE/vote-10.jpg.
+// Ogni corona contiene sei dischi. La prima e la terza sono sfalsate di 30°.
+function createVoteFlower(count) {
+    const points = [];
+    const disks = [{ x: 0, y: 0, z: 12, radius: 13 }];
+    const step = Math.PI / 3;
+    function addRing(distance, radius, phase, z) {
+        for (let i = 0; i < 6; i++) {
+            const angle = phase + i * step;
+            disks.push({ x: distance * Math.cos(angle), y: distance * Math.sin(angle), z, radius });
+        }
+    }
+    addRing(63, 37, step / 2, 6);
+    addRing(147, 73, 0, 0);
+    addRing(183, 37, step / 2, -6);
+    addRing(232, 61, 0, -12);
+
+    // Ripartizione per circonferenza. I contorni regolari rendono leggibili
+    // le intersezioni, la spirale interna dà un leggero rilievo ai petali.
+    const totalRadius = disks.reduce((sum, disk) => sum + disk.radius, 0);
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    let cumulativeRadius = 0;
+    for (const { x, y, z, radius } of disks) {
+        cumulativeRadius += radius;
+        const samples = Math.round(count * cumulativeRadius / totalRadius) - points.length;
+        const rim = Math.round(samples * 0.64);
+        for (let i = 0; i < samples; i++) {
+            const t = i < rim ? 1 : Math.sqrt((i - rim + 0.5) / (samples - rim));
+            const angle = i < rim ? 2 * Math.PI * i / rim : i * goldenAngle;
+            points.push(new THREE.Vector3(
+                x + radius * t * Math.cos(angle),
+                y + radius * t * Math.sin(angle),
+                z + radius * 0.35 * (1 - t * t)
+            ));
+        }
+    }
+    return points;
 }
 
 // Restituisce i punti della forma di un progetto, centrati sull'origine
@@ -1228,7 +1267,10 @@ function getShapePoints(shapeIndex) {
 let shapeBase = null;        // campionamento fisso: evita che le particelle
 let shapeMaxRadiusXZ = 1;    // saltino da un punto all'altro a ogni frame
 let shapeMaxY = 1;
+let shapeMaxDepth = 1;
 let shapeAngle = 0;
+let isVoteFlower = false;
+const VOTE_TILT = 0.13;
 
 const SHAPE_DISTANCE = 32;    // distanza dalla camera: davanti alla galassia
 const SHAPE_MARGIN = 0.86;    // margine interno rispetto ai bordi dell'area
@@ -1237,7 +1279,7 @@ const SHAPE_SPIN = 0.00187;   // ~56 secondi per giro completo
 // Dimensione delle particelle mentre compongono il modello nella scheda,
 // con override per i modelli che risultano troppo densi
 const SHAPE_PARTICLE_SIZE_DEFAULT = 0.104;
-const SHAPE_PARTICLE_SIZE = { 3: 0.062 }; // VOTE: particelle 40% più piccole
+const SHAPE_PARTICLE_SIZE = { 3: 0.085 };
 
 // Scala visiva di ciascun modello dentro l'area della scheda
 // (moltiplica la scala di contenimento calcolata automaticamente)
@@ -1249,10 +1291,11 @@ const shapeTmpMatrix = new THREE.Matrix4();
 const shapeTmpVec = new THREE.Vector3();
 
 function prepareShape(shapeIndex) {
-    const points = getShapePoints(shapeIndex);
+    const count = particleTargetPositions.length / 3;
+    isVoteFlower = shapeIndex === 3;
+    const points = isVoteFlower ? createVoteFlower(count) : getShapePoints(shapeIndex);
     if (!points || points.length === 0) return;
 
-    const count = particleTargetPositions.length / 3;
     shapeBase = new Float32Array(count * 3);
     shapeAngle = 0;
     shapeScaleMul = SHAPE_SCALE[shapeIndex] !== undefined ? SHAPE_SCALE[shapeIndex] : 1;
@@ -1264,7 +1307,8 @@ function prepareShape(shapeIndex) {
     let minZ = Infinity;
     let maxZ = -Infinity;
     for (let i = 0; i < count; i++) {
-        const p = points[Math.floor(Math.random() * points.length)];
+        // Il fiore ha già un punto per stella: evita duplicati e buchi nei contorni.
+        const p = isVoteFlower ? points[i] : points[Math.floor(Math.random() * points.length)];
         shapeBase[i * 3] = p.x;
         shapeBase[i * 3 + 1] = p.y;
         shapeBase[i * 3 + 2] = p.z;
@@ -1301,6 +1345,12 @@ function prepareShape(shapeIndex) {
     }
     shapeMaxRadiusXZ = maxRadius || 1;
     shapeMaxY = maxAbsY || 1;
+    shapeMaxDepth = shapeMaxRadiusXZ;
+    if (isVoteFlower) {
+        // Il fiore ruota sul piano dello schermo e oscilla di pochi gradi su Y.
+        shapeMaxY = shapeMaxRadiusXZ;
+        shapeMaxDepth = (maxZ - minZ) / 2 + maxRadius * Math.sin(VOTE_TILT);
+    }
 }
 
 function updateShapeTargets() {
@@ -1318,7 +1368,8 @@ function updateShapeTargets() {
     const worldPos = camera.position.clone().add(dir.multiplyScalar(SHAPE_DISTANCE));
 
     // Quanto misura un pixel dello schermo a quella distanza
-    const visibleHeight = 2 * Math.tan(THREE.Math.degToRad(camera.fov) / 2) * SHAPE_DISTANCE;
+    const depth = isVoteFlower ? Math.abs(dir.z) : SHAPE_DISTANCE;
+    const visibleHeight = 2 * Math.tan(THREE.Math.degToRad(camera.fov) / 2) * depth;
     const unitsPerPixel = visibleHeight / window.innerHeight;
     const halfWidth = (rect.width / 2) * unitsPerPixel * SHAPE_MARGIN;
     const halfHeight = (rect.height / 2) * unitsPerPixel * SHAPE_MARGIN;
@@ -1330,15 +1381,26 @@ function updateShapeTargets() {
     // Correzione prospettica: i punti del modello rivolti verso la camera
     // sono più vicini di SHAPE_DISTANCE e quindi proiettano più grandi.
     // Senza questo fattore la forma sborda dai bordi dell'area.
-    const nearestOffset = flatScale * shapeMaxRadiusXZ;
-    const scale = flatScale * (SHAPE_DISTANCE - nearestOffset) / SHAPE_DISTANCE * shapeScaleMul;
+    const nearestOffset = flatScale * shapeMaxDepth;
+    const scale = flatScale * (1 - nearestOffset / depth) * shapeScaleMul;
 
     // Le particelle vivono nello spazio di starGroup: compongo
     // inversa(starGroup) · traslazione · rotazione · scala
     starGroup.updateMatrixWorld();
     shapeMatrix.copy(starGroup.matrixWorld).invert();
     shapeMatrix.multiply(shapeTmpMatrix.makeTranslation(worldPos.x, worldPos.y, worldPos.z));
-    shapeMatrix.multiply(shapeTmpMatrix.makeRotationY(shapeAngle));
+    if (isVoteFlower) {
+        // Il pannello è fuori asse. Proietta il rilievo lungo il raggio
+        // che lo attraversa per mantenere concentriche le quattro corone.
+        shapeTmpMatrix.identity();
+        shapeTmpMatrix.elements[8] = dir.x / dir.z;
+        shapeTmpMatrix.elements[9] = dir.y / dir.z;
+        shapeMatrix.multiply(shapeTmpMatrix);
+        shapeMatrix.multiply(shapeTmpMatrix.makeRotationY(VOTE_TILT * Math.sin(shapeAngle * 3)));
+        shapeMatrix.multiply(shapeTmpMatrix.makeRotationZ(shapeAngle));
+    } else {
+        shapeMatrix.multiply(shapeTmpMatrix.makeRotationY(shapeAngle));
+    }
     shapeMatrix.multiply(shapeTmpMatrix.makeScale(scale, scale, scale));
 
     const count = particleTargetPositions.length / 3;
@@ -1472,6 +1534,9 @@ function onWindowResize() {
 let scrollDelta = 0;
 
 function onMouseWheel(event) {
+    // Lascia al browser lo zoom e lo scroll del pannello About.
+    if (event.ctrlKey || event.metaKey || !event.deltaY || document.body.classList.contains('about-active')) return;
+    if (event.cancelable) event.preventDefault();
     scrollDelta += event.deltaY * 0.0002;
 }
 
@@ -1567,6 +1632,7 @@ function onTouchStart(event) {
 
 // Funzione per gestire il movimento del touch
 function onTouchMove(event) {
+    if (document.body.classList.contains('about-active')) return;
     if (event.touches.length === 1) {
         let touchMoveX = event.touches[0].clientX;
         let touchMoveY = event.touches[0].clientY;

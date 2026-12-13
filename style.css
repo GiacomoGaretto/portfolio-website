@@ -72,6 +72,13 @@ body::-webkit-scrollbar {
     display: none;
 }
 
+/* La galassia occupa il viewport. Solo il pannello About scorre al suo interno. */
+html.galaxy-page,
+body.homepage {
+    overflow: hidden;
+    overscroll-behavior-y: none;
+}
+
 /* --- Etichette dei pianeti (overlay HTML) --- */
 /* mix-blend-mode: difference sul contenitore: il testo bianco si inverte
    automaticamente quando passa sopra le circonferenze bianche dei progetti */
@@ -241,6 +248,7 @@ body::-webkit-scrollbar {
     width: min(1240px, 86%);
     max-height: 86vh;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
     scrollbar-width: none;
     position: fixed;
     top: 7vh;
@@ -1373,12 +1381,6 @@ figure[scroll="reveal"].show {
 /* Ridimensiona header e testi nelle pagine di progetto */
 @media screen and (max-width: 768px) {
 
-    .homepage {
-        overflow: hidden;
-        height: 100vh;
-        /* Occupa tutta la viewport */
-    }
-
     #header {
         height: auto;
         padding: 18px 5% 0;
@@ -1392,10 +1394,6 @@ figure[scroll="reveal"].show {
         align-items: baseline;
         font-size: 1.2em;
         line-height: 1;
-    }
-
-    .about-active {
-        overflow: auto !important;
     }
 
     .about-active #aboutOverlay {

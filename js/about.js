@@ -13,7 +13,7 @@ const aboutRoutes = {
     },
     experience: {
         items: [
-            { title: 'Noodles Communication Srl', sub: 'Six months as a freelance junior graphic designer.' },
+            { title: 'Internship at frog · 6 months', sub: 'Experience designer' },
             { title: 'ARCA Studios', sub: 'A two-month internship as a motion designer and 3D artist.' },
             { title: 'Noodles Communication Srl', sub: 'A two-month design internship with the studio.' }
         ]
