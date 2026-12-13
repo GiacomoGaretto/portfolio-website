@@ -13,9 +13,9 @@ const aboutRoutes = {
     },
     experience: {
         items: [
-            { title: 'Internship at frog · 6 months', sub: 'Experience designer' },
-            { title: 'ARCA Studios', sub: 'A two-month internship as a motion designer and 3D artist.' },
-            { title: 'Noodles Communication Srl', sub: 'A two-month design internship with the studio.' }
+            { title: 'frog', sub: 'A six-month internship as an experience designer in München.' },
+            { title: 'ARCA Studios', sub: 'A two-month internship as a motion designer and 3D artist in Turin.' },
+            { title: 'Noodles Communication Srl', sub: 'A two-month design internship in Turin.' }
         ]
     },
     recognition: {
@@ -33,15 +33,12 @@ const routeContent = document.getElementById('routeContent');
 let currentRoute = 'education';
 let routeItemTimers = [];
 
-function buildRouteItems(routeId, target = routeContent) {
-    target.innerHTML = '';
+function buildRouteItems(routeId) {
+    routeContent.innerHTML = '';
 
     aboutRoutes[routeId].items.forEach((item, i) => {
         const el = document.createElement('article');
-        const hasCustomIndex = Boolean(item.index);
-        el.className = 'route-item' +
-            (item.accent ? ' route-item-accent' : '') +
-            (hasCustomIndex ? ' route-item-dated' : '');
+        el.className = 'route-item';
 
         const titleTag = item.href
             ? '<a class="item-title" href="' + item.href + '"' + (item.external ? ' target="_blank" rel="noopener noreferrer"' : '') + '>' + item.title + '</a>'
@@ -49,10 +46,10 @@ function buildRouteItems(routeId, target = routeContent) {
 
         el.innerHTML =
             '<span class="item-index">' + (item.index || String(i + 1).padStart(2, '0')) + '</span>' +
-            '<div class="item-main">' + titleTag +
-            '<p class="item-sub">' + item.sub + '</p></div>';
+            titleTag +
+            '<p class="item-sub">' + item.sub + '</p>';
 
-        target.appendChild(el);
+        routeContent.appendChild(el);
     });
 }
 
@@ -69,47 +66,10 @@ function showRoute(routeId) {
     });
 }
 
-// Fissa l'altezza del contenitore sulla rotta più alta: cambiando voce il
-// blocco resta centrato e gli elementi comuni non si spostano.
-function equalizeRouteHeights() {
-    const measuringContent = routeContent.cloneNode(false);
-    measuringContent.removeAttribute('id');
-    measuringContent.setAttribute('aria-hidden', 'true');
-    Object.assign(measuringContent.style, {
-        position: 'fixed',
-        left: '-10000px',
-        top: '0',
-        width: routeContent.getBoundingClientRect().width + 'px',
-        minHeight: '0',
-        visibility: 'hidden',
-        pointerEvents: 'none'
-    });
-    document.body.appendChild(measuringContent);
-
-    let tallest = 0;
-    Object.keys(aboutRoutes).forEach(id => {
-        buildRouteItems(id, measuringContent);
-        measuringContent.querySelectorAll('.route-item').forEach(el => el.classList.add('visible'));
-        tallest = Math.max(tallest, measuringContent.offsetHeight);
-    });
-
-    measuringContent.remove();
-    routeContent.style.minHeight = tallest + 'px';
-}
-
 // Prepara subito la prima rotta. Il contenuto resta stabile mentre il pannello
 // About si apre; le animazioni vengono usate soltanto quando si cambia sezione.
 buildRouteItems(currentRoute);
 routeContent.querySelectorAll('.route-item').forEach(el => el.classList.add('visible'));
-
-// Misura a font caricati, e di nuovo quando cambia la larghezza disponibile
-document.fonts.ready.then(equalizeRouteHeights);
-
-let resizeTimer;
-window.addEventListener('resize', () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(equalizeRouteHeights, 200);
-});
 
 document.querySelectorAll('.route-btn').forEach(btn => {
     btn.addEventListener('click', () => {
