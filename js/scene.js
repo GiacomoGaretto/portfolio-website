@@ -35,6 +35,7 @@ const trailRight = new THREE.Vector3();
 let isRocketEngineActive = false;
 
 
+let galaxyColors;
 let starGroup; // Gruppo per le stelle
 let centralSphere;
 let isCentralHovered = false;
@@ -282,7 +283,6 @@ function hideRocketAtCurrentPosition() {
 // Configurazione modelli personalizzati per i progetti (Indice Progetto: { percorso, scala })
 const customShapesConfig = {
     1: { path: '3DCenter/proj1.glb', scale: 65 }, // Digital Forest
-    2: { path: '3DCenter/proj2.glb', scale: 50 }, // Falken's Room
     4: { path: '3DCenter/proj4.glb', scale: 50 }, // Chronicles of Ink
     5: { path: '3DCenter/proj5.glb', scale: 40 }, // Beyondwaste
     6: { path: '3DCenter/proj6.glb', scale: 90 } // Salotto di Milano
@@ -549,12 +549,13 @@ function createParticles() {
 
     geometry.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(particleColors, 3));
+    galaxyColors = particleColors.slice();
 
     const material = new THREE.PointsMaterial({
-        size: 0.098,
+        size: 0.102,
         vertexColors: true,
         transparent: true,
-        opacity: 0.54
+        opacity: 0.60
     });
     
     // Store original values
@@ -1052,8 +1053,8 @@ function updateParticles() {
     const mouseRepelRadius = 20;
     const mouseRepelForce = 5;
     // const projectHaloRadius = 6; // Rimosso per la nuova logica
-    // I cerchi di VOTE devono chiudersi già durante un hover breve.
-    const returnSpeed = shapeBase && isVoteFlower ? 0.095 : 0.05;
+    // I contorni di VOTE e del televisore si chiudono già durante un hover breve.
+    const returnSpeed = shapeBase && (isVoteFlower || updateCRT) ? 0.095 : 0.05;
 
     // Calcolo posizione razzo (fuori dal loop per performance)
     let rocketLocalPos = null;
@@ -1270,6 +1271,7 @@ let shapeMaxY = 1;
 let shapeMaxDepth = 1;
 let shapeAngle = 0;
 let isVoteFlower = false;
+let updateCRT = null;
 const VOTE_TILT = 0.13;
 
 const SHAPE_DISTANCE = 32;    // distanza dalla camera: davanti alla galassia
@@ -1279,11 +1281,11 @@ const SHAPE_SPIN = 0.00187;   // ~56 secondi per giro completo
 // Dimensione delle particelle mentre compongono il modello nella scheda,
 // con override per i modelli che risultano troppo densi
 const SHAPE_PARTICLE_SIZE_DEFAULT = 0.104;
-const SHAPE_PARTICLE_SIZE = { 3: 0.085 };
+const SHAPE_PARTICLE_SIZE = { 2: 0.076, 3: 0.085 };
 
 // Scala visiva di ciascun modello dentro l'area della scheda
 // (moltiplica la scala di contenimento calcolata automaticamente)
-const SHAPE_SCALE = { 0: 0.92, 1: 0.8, 2: 0.675, 3: 0.9, 4: 0.8, 5: 0.7, 6: 1 };
+const SHAPE_SCALE = { 0: 0.92, 1: 0.8, 3: 0.9, 4: 0.8, 5: 0.7, 6: 1 };
 let shapeScaleMul = 1;
 
 const shapeMatrix = new THREE.Matrix4();
@@ -1292,12 +1294,18 @@ const shapeTmpVec = new THREE.Vector3();
 
 function prepareShape(shapeIndex) {
     const count = particleTargetPositions.length / 3;
+    resetCRT();
     isVoteFlower = shapeIndex === 3;
+    shapeAngle = 0;
+    if (shapeIndex === 2) {
+        shapeBase = new Float32Array(count * 3);
+        updateCRT = createFalkenCRT(count);
+        return;
+    }
     const points = isVoteFlower ? createVoteFlower(count) : getShapePoints(shapeIndex);
     if (!points || points.length === 0) return;
 
     shapeBase = new Float32Array(count * 3);
-    shapeAngle = 0;
     shapeScaleMul = SHAPE_SCALE[shapeIndex] !== undefined ? SHAPE_SCALE[shapeIndex] : 1;
 
     let minX = Infinity;
@@ -1353,13 +1361,13 @@ function prepareShape(shapeIndex) {
     }
 }
 
-function updateShapeTargets() {
+function updateShapeTargets(delta) {
     if (!shapeBase) return;
 
     const rect = projectStage.getBoundingClientRect();
     if (rect.width < 1) return;
 
-    shapeAngle += SHAPE_SPIN;
+    shapeAngle += updateCRT ? delta * 0.57 : SHAPE_SPIN;
 
     // Punto del mondo che cade al centro dell'area, a distanza fissa
     const ndcX = ((rect.left + rect.width / 2) / window.innerWidth) * 2 - 1;
@@ -1368,37 +1376,42 @@ function updateShapeTargets() {
     const worldPos = camera.position.clone().add(dir.multiplyScalar(SHAPE_DISTANCE));
 
     // Quanto misura un pixel dello schermo a quella distanza
-    const depth = isVoteFlower ? Math.abs(dir.z) : SHAPE_DISTANCE;
+    const frontal = isVoteFlower || updateCRT;
+    const depth = frontal ? Math.abs(dir.z) : SHAPE_DISTANCE;
     const visibleHeight = 2 * Math.tan(THREE.Math.degToRad(camera.fov) / 2) * depth;
     const unitsPerPixel = visibleHeight / window.innerHeight;
-    const halfWidth = (rect.width / 2) * unitsPerPixel * SHAPE_MARGIN;
-    const halfHeight = (rect.height / 2) * unitsPerPixel * SHAPE_MARGIN;
-
-    // Il lato più vincolante decide la scala: così il modello resta dentro
-    // l'area per tutti i 360° della rotazione
-    const flatScale = Math.min(halfWidth / shapeMaxRadiusXZ, halfHeight / shapeMaxY);
-
-    // Correzione prospettica: i punti del modello rivolti verso la camera
-    // sono più vicini di SHAPE_DISTANCE e quindi proiettano più grandi.
-    // Senza questo fattore la forma sborda dai bordi dell'area.
-    const nearestOffset = flatScale * shapeMaxDepth;
-    const scale = flatScale * (1 - nearestOffset / depth) * shapeScaleMul;
+    let scale;
+    if (updateCRT) {
+        // La scheda è 4:3. Il modello occupa lo stesso spazio relativo a ogni risoluzione.
+        scale = rect.width * unitsPerPixel * 0.00434;
+        const colors = particlesMesh.geometry.attributes.color;
+        updateCRT(shapeAngle, shapeBase, colors.array, depth / scale);
+        colors.needsUpdate = true;
+    } else {
+        const halfWidth = (rect.width / 2) * unitsPerPixel * SHAPE_MARGIN;
+        const halfHeight = (rect.height / 2) * unitsPerPixel * SHAPE_MARGIN;
+        const flatScale = Math.min(halfWidth / shapeMaxRadiusXZ, halfHeight / shapeMaxY);
+        // I punti più vicini alla camera si proiettano più grandi.
+        const nearestOffset = flatScale * shapeMaxDepth;
+        scale = flatScale * (1 - nearestOffset / depth) * shapeScaleMul;
+    }
 
     // Le particelle vivono nello spazio di starGroup: compongo
     // inversa(starGroup) · traslazione · rotazione · scala
     starGroup.updateMatrixWorld();
     shapeMatrix.copy(starGroup.matrixWorld).invert();
     shapeMatrix.multiply(shapeTmpMatrix.makeTranslation(worldPos.x, worldPos.y, worldPos.z));
-    if (isVoteFlower) {
-        // Il pannello è fuori asse. Proietta il rilievo lungo il raggio
-        // che lo attraversa per mantenere concentriche le quattro corone.
+    if (frontal) {
+        // Correggi la prospettiva del pannello fuori asse lungo il raggio centrale.
         shapeTmpMatrix.identity();
         shapeTmpMatrix.elements[8] = dir.x / dir.z;
         shapeTmpMatrix.elements[9] = dir.y / dir.z;
         shapeMatrix.multiply(shapeTmpMatrix);
+    }
+    if (isVoteFlower) {
         shapeMatrix.multiply(shapeTmpMatrix.makeRotationY(VOTE_TILT * Math.sin(shapeAngle * 3)));
         shapeMatrix.multiply(shapeTmpMatrix.makeRotationZ(shapeAngle));
-    } else {
+    } else if (!updateCRT) {
         shapeMatrix.multiply(shapeTmpMatrix.makeRotationY(shapeAngle));
     }
     shapeMatrix.multiply(shapeTmpMatrix.makeScale(scale, scale, scale));
@@ -1414,7 +1427,17 @@ function updateShapeTargets() {
     }
 }
 
+// Ripristina la luminosità di ogni stella anche passando direttamente a un altro progetto.
+function resetCRT() {
+    if (!updateCRT) return;
+    updateCRT = null;
+    const colors = particlesMesh.geometry.attributes.color;
+    colors.array.set(galaxyColors);
+    colors.needsUpdate = true;
+}
+
 function resetParticleTargets() {
+    resetCRT();
     shapeBase = null;
     for (let i = 0; i < particleTargetPositions.length; i++) {
         particleTargetPositions[i] = particleInitialPositions[i];
@@ -1676,7 +1699,7 @@ function animate() {
 
     TWEEN.update();
     updateProjects();
-    updateShapeTargets(); // Fa ruotare il modello dentro l'area della scheda
+    updateShapeTargets(delta); // Fa ruotare il modello dentro l'area della scheda
     updateRocketMotion(delta);
     updateParticles(); // Aggiorna le particelle
     updateRocketTrail(delta);
