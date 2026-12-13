@@ -39,8 +39,12 @@ function createFalkenCRT(count) {
     // Scocca, prese d'aria e piedini.
     rect(0, 8, 12, 124, 88, 5);
     rect(0, 8, 6, 124, 88, 5, 0.65);
-    rect(0, 8, -33, 122, 86, 5, 0.5);
-    rect(0, 8, -49, 84, 66, 7, 0.38);
+    rect(0, 8, -33, 122, 86, 5, 0.78);
+    rect(0, 8, -49, 84, 66, 7, 0.85);
+    for (let i = 0; i < 13; i++) {
+        const x = (i - 6) * 4;
+        edge([x, 30, -49], [x, 15, -49], 0.62);
+    }
     for (const s of [-1, 1]) {
         for (const v of [-1, 1]) {
             edge([57 * s, 8 + 44 * v, 12], [56 * s, 8 + 43 * v, -33], 0.86);
@@ -133,10 +137,10 @@ function createFalkenCRT(count) {
         }
     }
 
-    // La rotazione resta frontale per mantenere leggibili il razzo e i comandi.
-    return function updateCRT(phase, positions, colors, distance) {
-        const yaw = -0.43 + 0.36 * Math.sin(phase);
-        const pitch = 0.24 + 0.042 * Math.sin(phase * 2);
+    // Partenza di tre quarti, poi un giro completo con lo stesso angolo degli altri modelli.
+    return function updateCRT(angle, positions, colors, distance) {
+        const yaw = angle - 0.43;
+        const pitch = 0.24;
         const ca = Math.cos(yaw), sa = Math.sin(yaw), cb = Math.cos(pitch), sb = Math.sin(pitch);
         const focal = 520;
         const eyeX = -sa * cb * focal, eyeY = sb * focal, eyeZ = ca * cb * focal;
@@ -153,16 +157,17 @@ function createFalkenCRT(count) {
 
             // Attenua le linee dietro la scocca e la sfera del joystick.
             let dim = 1;
-            if (z < 11.9) {
-                const t = (12 - z) / (eyeZ - z);
-                if (Math.abs(x + (eyeX - x) * t) < 61 && Math.abs(y + (eyeY - y) * t - 8) < 43) dim = 0.085;
+            if ((eyeZ > 12 && z < 11.9) || (eyeZ < -33 && z > -32.9)) {
+                const faceZ = eyeZ > 12 ? 12 : -33;
+                const t = (faceZ - z) / (eyeZ - z);
+                if (Math.abs(x + (eyeX - x) * t) < 61 && Math.abs(y + (eyeY - y) * t - 8) < 43) dim = 0.06;
             }
-            if (eyeX > 62 && Math.abs(x) < 61.2) {
-                const t = (61.2 - x) / (eyeX - x);
+            if (Math.abs(eyeX) > 62 && Math.abs(x) < 61.2) {
+                const t = (Math.sign(eyeX) * 61.2 - x) / (eyeX - x);
                 const sideZ = z + (eyeZ - z) * t;
                 if (sideZ < 11.9 && sideZ > -33 && Math.abs(y + (eyeY - y) * t - 8) < 42) dim = 0.075;
             }
-            if (z < 43) {
+            if (eyeZ > 53 && z < 43) {
                 const t = (53 - z) / (eyeZ - z);
                 if ((x + (eyeX - x) * t - 37) ** 2 + (y + (eyeY - y) * t + 6) ** 2 < 81) dim = 0.025;
             }

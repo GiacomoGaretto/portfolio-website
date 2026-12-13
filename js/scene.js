@@ -1276,7 +1276,7 @@ const VOTE_TILT = 0.13;
 
 const SHAPE_DISTANCE = 32;    // distanza dalla camera: davanti alla galassia
 const SHAPE_MARGIN = 0.86;    // margine interno rispetto ai bordi dell'area
-const SHAPE_SPIN = 0.00187;   // ~56 secondi per giro completo
+const SHAPE_SPIN = 2 * Math.PI / 56; // radianti al secondo, un giro in 56 s
 
 // Dimensione delle particelle mentre compongono il modello nella scheda,
 // con override per i modelli che risultano troppo densi
@@ -1367,7 +1367,7 @@ function updateShapeTargets(delta) {
     const rect = projectStage.getBoundingClientRect();
     if (rect.width < 1) return;
 
-    shapeAngle += updateCRT ? delta * 0.57 : SHAPE_SPIN;
+    shapeAngle += SHAPE_SPIN * delta;
 
     // Punto del mondo che cade al centro dell'area, a distanza fissa
     const ndcX = ((rect.left + rect.width / 2) / window.innerWidth) * 2 - 1;
